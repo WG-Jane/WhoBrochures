@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>World Health Organization - NCD Pilot Initiative Educational Materials</title>
+    <!-- Include PDF.js viewer CSS -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf_viewer.min.css">
+    <style>
+        :root {
+            --primary-color: #004b87;
+            --bg-color: #f8f9fa;
+            --text-color: #333;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            flex-direction: column;
+            min-height: 100vh;
+        }
+
+        header {
+            background: var(--primary-color);
+            color: white;
+            text-align: center;
+            padding: 1.5rem 1rem;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+        }
+
+        header h1 {
+            margin: 0 0 0.5rem 0;
+            font-size: 1.8rem;
+        }
+
+        header p {
+            margin: 0;
+            font-size: 1rem;
+            opacity: 0.9;
+        }
+
+        .container {
+            flex: 1;
+            max-width: 1000px;
+            width: 100%;
+            margin: 2rem auto;
+            padding: 0 1rem;
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .pdf-viewer-container {
+            flex: 1;
+            background: #fff;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .fallback-notice {
+            padding: 1rem;
+            text-align: center;
+            background: #fff3cd;
+            color: #856404;
+            font-size: 0.95rem;
+        }
+
+        .fallback-notice a {
+            color: #004b87;
+            font-weight: bold;
+        }
+
+        #pdf-container {
+            width: 100%;
+            max-height: 85vh;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 10px 0;
+            background-color: #525659;
+        }
+
+        .pdf-page-canvas {
+            margin-bottom: 15px;
+            max-width: 95%;
+            height: auto !important;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
+        }
+    </style>
+</head>
+
+<body>
+
+    <header>
+        <h1>خطواتك العملية لحياة صحية</h1>
+        <p>World Health Organization - Egypt</p>
+    </header>
+
+    <div class="container">
+        <div class="pdf-viewer-container">
+            <div class="fallback-notice">
+                If the document does not load automatically below, you can
+                <a href="whobrochures.pdf" target="_blank">download or view the PDF file directly here</a>.
+            </div>
+
+            <div id="pdf-container"></div>
+        </div>
+    </div>
+
+    <!-- PDF.js CDN Scripts -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        const pdfUrl = 'whobrochures.pdf';
+        const container = document.getElementById('pdf-container');
+
+        pdfjsLib.getDocument(pdfUrl).promise.then(async pdf => {
+            for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+                const page = await pdf.getPage(pageNum);
+                const canvas = document.createElement('canvas');
+                canvas.className = 'pdf-page-canvas';
+                container.appendChild(canvas);
+
+                const viewport = page.getViewport({scale: 1.5});
+                const context = canvas.getContext('2d');
+                canvas.height = viewport.height;
+                canvas.width = viewport.width;
+
+                await page.render({
+                    canvasContext: context,
+                    viewport: viewport
+                }).promise;
+            }
+        }).catch(err => {
+            console.error('Error loading PDF: ', err);
+        });
+    </script>
+
+</body>
+
+</html>
