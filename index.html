@@ -5,10 +5,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>World Health Organization - خطواتك العملية لحياة صحية</title>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf_viewer.min.css">
     <style>
         :root {
             --primary-color: #004b87;
+            --primary-hover: #003666;
             --bg-color: #f8f9fa;
             --text-color: #333;
         }
@@ -45,9 +45,9 @@
 
         .container {
             flex: 1;
-            max-width: 1000px;
+            max-width: 1100px;
             width: 100%;
-            margin: 2rem auto;
+            margin: 1.5rem auto;
             padding: 0 1rem;
             box-sizing: border-box;
             display: flex;
@@ -64,12 +64,18 @@
             flex-direction: column;
         }
 
+        .pdf-viewer-container:fullscreen {
+            border-radius: 0;
+            width: 100vw;
+            height: 100vh;
+        }
+
         .fallback-notice {
-            padding: 1rem;
+            padding: 0.75rem 1rem;
             text-align: center;
             background: #fff3cd;
             color: #856404;
-            font-size: 0.95rem;
+            font-size: 0.92rem;
         }
 
         .fallback-notice a {
@@ -77,24 +83,89 @@
             font-weight: bold;
         }
 
-        #pdf-container {
-            width: 100%;
-            max-height: 85vh;
-            overflow-y: auto;
+        .toolbar {
             display: flex;
-            flex-direction: column;
+            flex-wrap: wrap;
             align-items: center;
-            padding: 10px 0;
+            justify-content: space-between;
+            gap: 0.5rem;
+            padding: 0.65rem 1rem;
+            background: #2b2d30;
+            color: #fff;
+            border-bottom: 1px solid #1e1f22;
+        }
+
+        .toolbar-group {
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+
+        .toolbar button {
+            background: #3c3f41;
+            color: #fff;
+            border: 1px solid #555;
+            border-radius: 4px;
+            padding: 0.4rem 0.75rem;
+            font-size: 0.9rem;
+            cursor: pointer;
+            transition: background 0.15s ease;
+        }
+
+        .toolbar button:hover:not(:disabled) {
+            background: #4e5254;
+        }
+
+        .toolbar button:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+
+        .page-indicator,
+        .zoom-indicator {
+            font-size: 0.9rem;
+            padding: 0 0.4rem;
+            white-space: nowrap;
+        }
+
+        #canvas-wrapper {
+            flex: 1;
+            width: 100%;
+            min-height: 75vh;
+            max-height: 82vh;
+            overflow: auto;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            padding: 1rem;
+            box-sizing: border-box;
             background-color: #525659;
         }
 
-        .pdf-page-canvas {
-            margin-bottom: 15px;
-            max-width: 95%;
-            min-height: 260px;
-            height: auto !important;
-            background-color: #ffffff;
-            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
+        .pdf-viewer-container:fullscreen #canvas-wrapper {
+            max-height: none;
+            height: calc(100vh - 95px);
+        }
+
+        #pdf-canvas {
+            background: #fff;
+            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+            display: block;
+        }
+
+        @media (max-width: 600px) {
+            header h1 {
+                font-size: 1.35rem;
+            }
+
+            .toolbar {
+                justify-content: center;
+            }
+
+            .toolbar button {
+                padding: 0.35rem 0.6rem;
+                font-size: 0.85rem;
+            }
         }
     </style>
 </head>
@@ -107,13 +178,32 @@
     </header>
 
     <div class="container">
-        <div class="pdf-viewer-container">
+        <div class="pdf-viewer-container" id="viewer-wrapper">
             <div class="fallback-notice">
                 If the document does not load automatically below, you can
                 <a href="whobrochures.pdf" target="_blank">download or view the PDF file directly here</a>.
             </div>
 
-            <div id="pdf-container"></div>
+            <div class="toolbar">
+                <div class="toolbar-group">
+                    <button id="prev-btn" type="button">← Prev</button>
+                    <span class="page-indicator">Page <span id="page-num">1</span> of <span
+                            id="page-count">--</span></span>
+                    <button id="next-btn" type="button">Next →</button>
+                </div>
+
+                <div class="toolbar-group">
+                    <button id="zoom-out-btn" type="button" title="Zoom Out">−</button>
+                    <span class="zoom-indicator" id="zoom-level">Fit</span>
+                    <button id="zoom-in-btn" type="button" title="Zoom In">+</button>
+                    <button id="fit-btn" type="button" title="Fit to Width">Fit</button>
+                    <button id="fullscreen-btn" type="button" title="Maximize / Fullscreen">⛶ Maximize</button>
+                </div>
+            </div>
+
+            <div id="canvas-wrapper">
+                <canvas id="pdf-canvas"></canvas>
+            </div>
         </div>
     </div>
 
@@ -122,60 +212,157 @@
         pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
         const pdfUrl = 'whobrochures.pdf';
-        const container = document.getElementById('pdf-container');
-        const renderScale = window.innerWidth < 600 ? 1.0 : 1.5;
+        const viewerWrapper = document.getElementById('viewer-wrapper');
+        const canvasWrapper = document.getElementById('canvas-wrapper');
+        const canvas = document.getElementById('pdf-canvas');
+        const ctx = canvas.getContext('2d');
 
-        async function renderPage(pdfDoc, pageNum, canvas) {
-            if (canvas.dataset.rendered === 'true') return;
-            canvas.dataset.rendered = 'true';
+        const prevBtn = document.getElementById('prev-btn');
+        const nextBtn = document.getElementById('next-btn');
+        const zoomInBtn = document.getElementById('zoom-in-btn');
+        const zoomOutBtn = document.getElementById('zoom-out-btn');
+        const fitBtn = document.getElementById('fit-btn');
+        const fullscreenBtn = document.getElementById('fullscreen-btn');
 
-            const page = await pdfDoc.getPage(pageNum);
-            const viewport = page.getViewport({scale: renderScale});
-            const context = canvas.getContext('2d');
-            canvas.height = viewport.height;
-            canvas.width = viewport.width;
+        const pageNumEl = document.getElementById('page-num');
+        const pageCountEl = document.getElementById('page-count');
+        const zoomLevelEl = document.getElementById('zoom-level');
+
+        let pdfDoc = null;
+        let currentPage = 1;
+        let currentScale = null; // null = auto-fit to container width
+        let rendering = false;
+        let pendingPage = null;
+
+        async function renderPage(num) {
+            rendering = true;
+            const page = await pdfDoc.getPage(num);
+
+            // Calculate fit-to-width scale if no manual zoom is set
+            const unscaledViewport = page.getViewport({scale: 1});
+            const availableWidth = canvasWrapper.clientWidth - 32;
+            const fitScale = Math.max(0.4, availableWidth / unscaledViewport.width);
+            const scaleToUse = currentScale ?? fitScale;
+
+            // Render at devicePixelRatio for sharp text on high-DPI / mobile screens
+            const outputScale = window.devicePixelRatio || 1;
+            const viewport = page.getViewport({scale: scaleToUse});
+
+            canvas.width = Math.floor(viewport.width * outputScale);
+            canvas.height = Math.floor(viewport.height * outputScale);
+            canvas.style.width = Math.floor(viewport.width) + 'px';
+            canvas.style.height = Math.floor(viewport.height) + 'px';
+
+            const transform = outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null;
 
             await page.render({
-                canvasContext: context,
+                canvasContext: ctx,
+                transform: transform,
                 viewport: viewport
             }).promise;
+
+            rendering = false;
+            pageNumEl.textContent = num;
+            zoomLevelEl.textContent = currentScale ? Math.round(currentScale * 100) + '%' : 'Fit';
+            prevBtn.disabled = num <= 1;
+            nextBtn.disabled = num >= pdfDoc.numPages;
+
+            if (pendingPage !== null) {
+                const next = pendingPage;
+                pendingPage = null;
+                renderPage(next);
+            }
         }
 
-        pdfjsLib.getDocument(pdfUrl).promise.then(async pdf => {
-            const canvases = [];
-
-            for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-                const canvas = document.createElement('canvas');
-                canvas.className = 'pdf-page-canvas';
-                canvas.dataset.pageNum = pageNum;
-                container.appendChild(canvas);
-                canvases.push(canvas);
+        function queueRenderPage(num) {
+            if (rendering) {
+                pendingPage = num;
+            } else {
+                renderPage(num);
             }
+        }
 
-            // Render page 1 immediately for fast first paint
-            if (canvases.length > 0) {
-                await renderPage(pdf, 1, canvases[0]);
+        prevBtn.addEventListener('click', () => {
+            if (currentPage <= 1) return;
+            currentPage--;
+            canvasWrapper.scrollTop = 0;
+            queueRenderPage(currentPage);
+        });
+
+        nextBtn.addEventListener('click', () => {
+            if (!pdfDoc || currentPage >= pdfDoc.numPages) return;
+            currentPage++;
+            canvasWrapper.scrollTop = 0;
+            queueRenderPage(currentPage);
+        });
+
+        zoomInBtn.addEventListener('click', async () => {
+            if (!pdfDoc) return;
+            if (currentScale === null) {
+                const page = await pdfDoc.getPage(currentPage);
+                const unscaled = page.getViewport({scale: 1});
+                currentScale = (canvasWrapper.clientWidth - 32) / unscaled.width;
             }
+            currentScale = Math.min(3.5, currentScale + 0.25);
+            queueRenderPage(currentPage);
+        });
 
-            // Render remaining pages as they approach the scroll viewport
-            const observer = new IntersectionObserver((entries) => {
-                entries.forEach(entry => {
-                    if (entry.isIntersecting) {
-                        const targetCanvas = entry.target;
-                        const num = Number(targetCanvas.dataset.pageNum);
-                        renderPage(pdf, num, targetCanvas);
-                        observer.unobserve(targetCanvas);
-                    }
+        zoomOutBtn.addEventListener('click', async () => {
+            if (!pdfDoc) return;
+            if (currentScale === null) {
+                const page = await pdfDoc.getPage(currentPage);
+                const unscaled = page.getViewport({scale: 1});
+                currentScale = (canvasWrapper.clientWidth - 32) / unscaled.width;
+            }
+            currentScale = Math.max(0.4, currentScale - 0.25);
+            queueRenderPage(currentPage);
+        });
+
+        fitBtn.addEventListener('click', () => {
+            currentScale = null;
+            queueRenderPage(currentPage);
+        });
+
+        fullscreenBtn.addEventListener('click', () => {
+            if (!document.fullscreenElement) {
+                viewerWrapper.requestFullscreen().catch(() => {
+                    window.open(pdfUrl, '_blank');
                 });
-            }, {
-                root: container,
-                rootMargin: '300px 0px',
-                threshold: 0.01
-            });
+            } else {
+                document.exitFullscreen();
+            }
+        });
 
-            canvases.slice(1).forEach(canvas => observer.observe(canvas));
+        document.addEventListener('fullscreenchange', () => {
+            fullscreenBtn.textContent = document.fullscreenElement ? '✕ Exit' : '⛶ Maximize';
+            if (currentScale === null && pdfDoc) {
+                queueRenderPage(currentPage);
+            }
+        });
+
+        window.addEventListener('resize', () => {
+            if (currentScale === null && pdfDoc) {
+                queueRenderPage(currentPage);
+            }
+        });
+
+        // Keyboard left/right arrow navigation
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowLeft' && currentPage > 1) {
+                currentPage--;
+                queueRenderPage(currentPage);
+            } else if (e.key === 'ArrowRight' && pdfDoc && currentPage < pdfDoc.numPages) {
+                currentPage++;
+                queueRenderPage(currentPage);
+            }
+        });
+
+        pdfjsLib.getDocument(pdfUrl).promise.then(pdf => {
+            pdfDoc = pdf;
+            pageCountEl.textContent = pdf.numPages;
+            renderPage(currentPage);
         }).catch(err => {
-            console.error('Error loading PDF: ', err);
+            console.error('Error loading PDF:', err);
         });
     </script>
 
