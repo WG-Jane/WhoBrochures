@@ -4,8 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>World Health Organization - NCD Pilot Initiative Educational Materials</title>
-    <!-- Include PDF.js viewer CSS -->
+    <title>World Health Organization - خطواتك العملية لحياة صحية</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf_viewer.min.css">
     <style>
         :root {
@@ -92,7 +91,9 @@
         .pdf-page-canvas {
             margin-bottom: 15px;
             max-width: 95%;
+            min-height: 260px;
             height: auto !important;
+            background-color: #ffffff;
             box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
         }
     </style>
@@ -116,31 +117,63 @@
         </div>
     </div>
 
-    <!-- PDF.js CDN Scripts -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
     <script>
         pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
         const pdfUrl = 'whobrochures.pdf';
         const container = document.getElementById('pdf-container');
+        const renderScale = window.innerWidth < 600 ? 1.0 : 1.5;
+
+        async function renderPage(pdfDoc, pageNum, canvas) {
+            if (canvas.dataset.rendered === 'true') return;
+            canvas.dataset.rendered = 'true';
+
+            const page = await pdfDoc.getPage(pageNum);
+            const viewport = page.getViewport({scale: renderScale});
+            const context = canvas.getContext('2d');
+            canvas.height = viewport.height;
+            canvas.width = viewport.width;
+
+            await page.render({
+                canvasContext: context,
+                viewport: viewport
+            }).promise;
+        }
 
         pdfjsLib.getDocument(pdfUrl).promise.then(async pdf => {
+            const canvases = [];
+
             for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-                const page = await pdf.getPage(pageNum);
                 const canvas = document.createElement('canvas');
                 canvas.className = 'pdf-page-canvas';
+                canvas.dataset.pageNum = pageNum;
                 container.appendChild(canvas);
-
-                const viewport = page.getViewport({scale: 1.5});
-                const context = canvas.getContext('2d');
-                canvas.height = viewport.height;
-                canvas.width = viewport.width;
-
-                await page.render({
-                    canvasContext: context,
-                    viewport: viewport
-                }).promise;
+                canvases.push(canvas);
             }
+
+            // Render page 1 immediately for fast first paint
+            if (canvases.length > 0) {
+                await renderPage(pdf, 1, canvases[0]);
+            }
+
+            // Render remaining pages as they approach the scroll viewport
+            const observer = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        const targetCanvas = entry.target;
+                        const num = Number(targetCanvas.dataset.pageNum);
+                        renderPage(pdf, num, targetCanvas);
+                        observer.unobserve(targetCanvas);
+                    }
+                });
+            }, {
+                root: container,
+                rootMargin: '300px 0px',
+                threshold: 0.01
+            });
+
+            canvases.slice(1).forEach(canvas => observer.observe(canvas));
         }).catch(err => {
             console.error('Error loading PDF: ', err);
         });
